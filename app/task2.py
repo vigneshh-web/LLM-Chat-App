@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from fastapi import FastAPI, Depends, HTTPException, Header
 from fastapi.responses import StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import Column, Integer, String, DateTime
 
@@ -32,6 +33,13 @@ OUTPUT_COST = float(os.getenv("GEMINI_OUTPUT_COST_PER_1M", "0"))
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
 
 
 class ApiKeyRequest(Base):
@@ -63,6 +71,68 @@ def create_session(api_key: str = Depends(verify_api_key)):
             "message": "Session created successfully",
             "session_id": new_session.id
         }
+
+    finally:
+        db.close()
+
+
+@app.get("/sessions")
+def get_sessions(api_key: str = Depends(verify_api_key)):
+    db = SessionLocal()
+
+    try:
+        sessions = db.query(ChatSession).order_by(
+            ChatSession.id.desc()
+        ).all()
+
+        return sessions
+
+    finally:
+        db.close()
+
+
+@app.get("/sessions/{session_id}/messages")
+def get_messages(session_id: int, api_key: str = Depends(verify_api_key)):
+    db = SessionLocal()
+
+    try:
+        chat_session = db.query(ChatSession).filter(
+            ChatSession.id == session_id
+        ).first()
+
+        if chat_session is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        messages = db.query(Message).filter(
+            Message.session_id == session_id
+        ).all()
+
+        return messages
+
+    finally:
+        db.close()
+
+
+@app.delete("/sessions/{session_id}")
+def delete_session(session_id: int, api_key: str = Depends(verify_api_key)):
+    db = SessionLocal()
+
+    try:
+        chat_session = db.query(ChatSession).filter(
+            ChatSession.id == session_id
+        ).first()
+
+        if chat_session is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        db.query(Message).filter(
+            Message.session_id == session_id
+        ).delete()
+
+        db.delete(chat_session)
+        db.commit()
+
+        return {"message": "Session deleted successfully"}
 
     finally:
         db.close()

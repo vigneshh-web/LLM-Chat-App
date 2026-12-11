@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+sqlalchemy
+google-genai
+python-dotenv
+tenacity
+pytest
+pytest-cov
+httpx
+psycopg2-binary
